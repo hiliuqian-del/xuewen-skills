@@ -2,7 +2,9 @@
 
 给 AI Agent 用的知识与思维框架技能合集，基于 [Agent Skills](https://agentskills.io) 的 `SKILL.md` 格式，适用于 DeepSeek Harness、Claude Code、Antigravity 等支持技能加载的 Agent。
 
-共 **11 个技能**，分三类：**五术**（命、相、卜）、**谋略**（兵家 / 纵横 / 厚黑）、**现代**（心理学）。每个技能目录包含 `SKILL.md`（框架、流程与规矩）和 `references/` 速查表。
+共 **11 个技能**，分三类：**五术**（命、相、卜）、**谋略**（兵家 / 纵横 / 厚黑）、**现代**（心理学）。每个技能目录包含 `SKILL.md`（框架、流程与规矩）、`references/` 速查表与 `references/原著提炼.md`（2026-12-16 增补：公版原书逐篇提炼，依据维基文库核实）。
+
+> **原著提炼版说明**：五术 7 包均新增原典提炼；周易据《周易》经文六十四卦逐卦提炼（十翼未抓全，文件内已标注）；紫微据《紫微斗数全书》三卷本；堪舆含《葬书》《青囊经》全文（《沈氏玄空学》仅有公版序言层，已标注）；八字据《渊海子平》《三命通会》前九卷、《滴天髓》辑要、《穷通宝鉴》；六爻据《增删卜易》全文约 13 万字；奇门据《烟波钓叟歌》全歌；梅花据《梅花易数》卷一至卷三。谋略 3 包据四库本《鬼谷子》十二篇（含阴符七篇、持枢、中经，转丸胠箧已佚并标注）、《孙子兵法》十三篇、李宗吾《厚黑学》全文。心理学为卡尼曼 / 西奥迪尼 / 迈尔斯框架提炼，不抄现代著作原文。
 
 ## 技能一览
 
@@ -37,7 +39,7 @@
 复制需要的技能目录到 Agent 的技能目录即可：
 
 ```bash
-git clone https://github.com/hiliuqian/xuewen-skills.git
+git clone https://github.com/hiliuqian-del/xuewen-skills.git
 cd xuewen-skills
 
 # Claude Code
@@ -103,10 +105,10 @@ xuewen-skills/
 ├── LICENSE
 ├── zhouyi/            # 易经
 │   ├── SKILL.md
-│   └── references/64gua.md
+│   └── references/{64gua.md, 原著提炼.md}
 ├── ziwei-doushu/      # 紫微斗数
 │   ├── SKILL.md
-│   ├── references/paipan.md
+│   ├── references/{paipan.md, 原著提炼.md}
 │   └── scripts/paipan.py
 ├── bazi/              # 八字
 ├── liuyao/            # 六爻
@@ -130,7 +132,7 @@ xuewen-skills/
 
 ## 制作说明
 
-原始合集由 Muse 按 Nelson 指示制作（2026-12-16），本仓库在其基础上整理开源。
+原始合集与 2026-12-16 增补的原著提炼内容由 Muse 按 Nelson 指示制作，本仓库在其基础上整理开源。
 
 ## 许可证
 
