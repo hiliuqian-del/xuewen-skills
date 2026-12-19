@@ -17,6 +17,8 @@ import argparse
 import datetime as dt
 import json
 import math
+import pathlib
+import re
 import sys
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -85,6 +87,47 @@ JIE_LON = [
 
 WX_GEN = {"木": "火", "火": "土", "土": "金", "金": "水", "水": "木"}
 WX_CTRL = {"木": "土", "土": "水", "水": "火", "火": "金", "金": "木"}
+
+TIAOHOU_MD_PATH = pathlib.Path(__file__).resolve().parent.parent / "references" / "tiaohou.md"
+_TIAOHOU_CACHE: dict[tuple[str, str], dict] | None = None
+
+
+def load_tiaohou_table(md_path: pathlib.Path = TIAOHOU_MD_PATH) -> dict[tuple[str, str], dict]:
+    """从 references/tiaohou.md 读取十干×十二月 120 格调候直查表（单一权威源）。"""
+    global _TIAOHOU_CACHE
+    if md_path == TIAOHOU_MD_PATH and _TIAOHOU_CACHE is not None:
+        return _TIAOHOU_CACHE
+    if not md_path.exists():
+        return {}
+    table: dict[tuple[str, str], dict] = {}
+    stem: str | None = None
+    for line in md_path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            m = re.match(r"^## [一二三四五六七八九十]+、([甲乙丙丁戊己庚辛壬癸])", line)
+            stem = m.group(1) if m else None
+            continue
+        if not stem or not line.startswith("| **"):
+            continue
+        cols = [c.strip() for c in line.strip("|").split("|")]
+        if len(cols) < 6:
+            continue
+        month_col = re.sub(r"\*", "", cols[0]).strip()
+        branches = re.findall(r"[子丑寅卯辰巳午未申酉戌亥]", month_col)
+        entry = {
+            "source": "《穷通宝鉴》·references/tiaohou.md",
+            "stem": stem,
+            "month_label": month_col,
+            "climate": cols[1],
+            "primary": cols[2],
+            "helper": cols[3],
+            "taboo": cols[4],
+            "summary": cols[5],
+        }
+        for br in branches:
+            table[(stem, br)] = entry
+    if md_path == TIAOHOU_MD_PATH:
+        _TIAOHOU_CACHE = table
+    return table
 
 
 def jdn_from_date(d: dt.date) -> int:
@@ -452,6 +495,7 @@ def compute_bazi(
         "wx_surface": wx_surface,
         "wx_all_hidden": wx_all_hidden,
         "dayun": dayun_info,
+        "tiaohou_ref": load_tiaohou_table().get((day_stem, month_branch)),
     }
 
 
@@ -485,6 +529,19 @@ def format_report(data: dict) -> str:
             f"大运（{dy['direction']}，至【{dy['ref_jie_name']} {dy['ref_jie_time']}】约 {dy['delta_days']} 天）：{dy['qiyun_text']}",
             " → ".join(f"{s['start_age']}岁({s['start_year']}) {s['ganzhi']}[{s['ten_god']}]" for s in dy["steps"]),
         ])
+    th = data.get("tiaohou_ref")
+    lines.append("")
+    if th:
+        lines.extend([
+            f"调候原典直查（{th['source']}，本盘对应条目）：",
+            f"- 干支月令：{th['stem']}日 · {th['month_label']} ｜ 气候：{th['climate']}",
+            f"- 首选调候/用神：{th['primary']}",
+            f"- 佐神与配合：{th['helper']}",
+            f"- 病忌与救应：{th['taboo']}",
+            f"- 原典要诀：{th['summary']}",
+        ])
+    else:
+        lines.append("调候原典直查：未找到 references/tiaohou.md 对应条目，严禁凭记忆默写《穷通宝鉴》原文。")
     return "\n".join(lines)
 
 

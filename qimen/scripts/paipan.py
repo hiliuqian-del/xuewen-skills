@@ -15,6 +15,8 @@ import argparse
 import datetime as dt
 import json
 import math
+import pathlib
+import re
 import sys
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -53,6 +55,58 @@ SHEN_RING = ["值符", "螣蛇", "太阴", "六合", "白虎", "玄武", "九地
 
 DOOR_WX = {"休门": "水", "生门": "土", "伤门": "木", "杜门": "木",
            "景门": "火", "死门": "土", "惊门": "金", "开门": "金"}
+STAR_WX = {"天蓬": "水", "天任": "土", "天冲": "木", "天辅": "木",
+           "天英": "火", "天芮": "土", "天禽": "土", "天柱": "金", "天心": "金"}
+BRANCH_WX = {"子": "水", "丑": "土", "寅": "木", "卯": "木", "辰": "土", "巳": "火",
+             "午": "火", "未": "土", "申": "金", "酉": "金", "戌": "土", "亥": "水"}
+
+KEYING_MD_PATH = pathlib.Path(__file__).resolve().parent.parent / "references" / "keying.md"
+_KEYING_CACHE: dict[tuple[str, str], dict] | None = None
+
+
+def load_keying_table(md_path: pathlib.Path = KEYING_MD_PATH) -> dict[tuple[str, str], dict]:
+    """从 references/keying.md 读取 81 格《十干克应》直查表（单一权威源）。"""
+    global _KEYING_CACHE
+    if md_path == KEYING_MD_PATH and _KEYING_CACHE is not None:
+        return _KEYING_CACHE
+    if not md_path.exists():
+        return {}
+    md = md_path.read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"^\| \*\*([戊己庚辛壬癸乙丙丁]) \+ ([戊己庚辛壬癸乙丙丁])\*\* \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$",
+        re.M,
+    )
+    table: dict[tuple[str, str], dict] = {}
+    for hy, ey, name, rating, meaning in pattern.findall(md):
+        table[(hy, ey)] = {
+            "source": "《十干克应》·references/keying.md",
+            "name": re.sub(r"\*", "", name).strip(),
+            "rating": rating.strip(),
+            "meaning": meaning.strip(),
+        }
+    if md_path == KEYING_MD_PATH:
+        _KEYING_CACHE = table
+    return table
+
+
+def star_month_qi(star_name: str, month_branch: str | None) -> str | None:
+    """《御定奇门宝鉴》九星五气：我生旺、同我相、我克休、克我囚、生我废。"""
+    if not month_branch or month_branch not in BRANCH_WX:
+        return None
+    primary = star_name.split("/")[0]
+    sw = STAR_WX.get(primary)
+    mw = BRANCH_WX[month_branch]
+    if not sw:
+        return None
+    if WX_GEN[sw] == mw:
+        return "旺"
+    if sw == mw:
+        return "相"
+    if WX_CTRL[sw] == mw:
+        return "休"
+    if WX_CTRL[mw] == sw:
+        return "囚"
+    return "废"
 
 # 六仪击刑（奇仪落宫）
 JIXING = {("戊", 3), ("己", 2), ("庚", 8), ("辛", 9), ("壬", 4), ("癸", 4)}
@@ -211,6 +265,7 @@ def derive_pillars_and_ju(local_dt: dt.datetime) -> dict:
     ju = ju_tuple[yuan_idx]
     return {
         "pillars": [y_st + y_br, m_st + m_br, d_st + d_br, h_st + h_br],
+        "month_branch": m_br,
         "day_stem": d_st,
         "day_branch": d_br,
         "hour_stem": h_st,
@@ -230,6 +285,7 @@ def compute_qimen(
     dun: str,
     ju: int,
     meta_note: str = "",
+    month_branch: str | None = None,
 ) -> dict:
     assert 1 <= ju <= 9 and dun in ("阳", "阴")
     h_idx = gz_idx(hour_stem, hour_branch)
@@ -300,6 +356,7 @@ def compute_qimen(
     fanyin_star = ((RING.index(eff_star_target) - RING.index(eff_p0)) % 8 == 4)
     fanyin_door = ((RING.index(eff_door_target) - RING.index(eff_p0)) % 8 == 4)
 
+    keying_tbl = load_keying_table()
     palaces_out = {}
     for p in range(1, 10):
         name, dir_str, p_wx, _, _ = PALACE_INFO[p]
@@ -319,6 +376,7 @@ def compute_qimen(
             tags.append("门迫")
         e_yi = earth[p]
         h_yis = heaven_yi[p]
+        keying_items = []
         for hy in h_yis:
             if (hy, p) in JIXING:
                 tags.append(f"{hy}击刑")
@@ -330,16 +388,21 @@ def compute_qimen(
                 tags.append("伏干格(庚加日干)")
             if hy == day_stem and e_yi == "庚":
                 tags.append("飞干格(日干加庚)")
+            if (hy, e_yi) in keying_tbl:
+                keying_items.append({"pair": f"{hy}+{e_yi}", **keying_tbl[(hy, e_yi)]})
+        st_name = heaven_star[p]
         palaces_out[p] = {
             "palace": p,
             "name": name,
             "dir": dir_str,
             "shen": shen_map[p],
-            "star": heaven_star[p],
+            "star": st_name,
+            "star_qi": star_month_qi(st_name, month_branch),
             "door": door,
             "heaven_yi": h_yis,
             "earth": e_yi,
             "tags": tags,
+            "keying": keying_items,
         }
 
     return {
@@ -348,6 +411,7 @@ def compute_qimen(
         "meta_note": meta_note,
         "day_gz": day_stem + day_branch,
         "hour_gz": hour_stem + hour_branch,
+        "month_branch": month_branch,
         "xun_shou": xun_name,
         "xunkong": "".join(xunkong_brs),
         "yima": yima_br,
@@ -388,7 +452,23 @@ def format_report(data: dict) -> str:
         else:
             hy = "/".join(cell["heaven_yi"])
             tg = "、".join(cell["tags"]) if cell["tags"] else "—"
-            lines.append(f"| {cell['name']}({cell['dir']}) | {cell['shen']} | {cell['star']} | {cell['door']} | {hy} | {cell['earth']} | {tg} |")
+            st_disp = f"{cell['star']}[{cell['star_qi']}]" if cell.get("star_qi") else cell["star"]
+            lines.append(f"| {cell['name']}({cell['dir']}) | {cell['shen']} | {st_disp} | {cell['door']} | {hy} | {cell['earth']} | {tg} |")
+    lines.append("")
+    lines.append("克应原典直查（《十干克应》·references/keying.md，星气依《御定奇门宝鉴》月令五气诀）：")
+    has_keying = False
+    for p_num, _ in grid:
+        if p_num == 5:
+            continue
+        cell = data["palaces"][p_num]
+        for k in cell.get("keying", []):
+            has_keying = True
+            qi = f"[{cell['star_qi']}]" if cell.get("star_qi") else ""
+            lines.append(
+                f"- {cell['name']}({cell['dir']}) {cell['star']}{qi}·{cell['door']} ｜ {k['pair']} {k['name']}（{k['rating']}）：{k['meaning']}"
+            )
+    if not has_keying:
+        lines.append("- 未找到 references/keying.md 对应条目，严禁凭记忆默写《十干克应》断语。")
     return "\n".join(lines)
 
 
@@ -399,6 +479,7 @@ def main() -> None:
     p.add_argument("--day-branch", choices=BRANCHES)
     p.add_argument("--hour-stem", choices=STEMS)
     p.add_argument("--hour-branch", choices=BRANCHES)
+    p.add_argument("--month-branch", choices=BRANCHES, help="手工指定月支（用于九星旺相休囚废五气）")
     p.add_argument("--dun", choices=["阳", "阴"], help="手工覆盖阴阳遁")
     p.add_argument("--ju", type=int, choices=range(1, 10), help="手工覆盖局数 1-9")
     p.add_argument("--json", action="store_true")
@@ -412,14 +493,16 @@ def main() -> None:
         hb = a.hour_branch or info["hour_branch"]
         dun = a.dun or info["dun"]
         ju = a.ju or info["ju"]
+        mb = a.month_branch or info["month_branch"]
         note = f"{info['term']}·{info['yuan']}·拆补法；四柱 {' '.join(info['pillars'])}"
     elif a.day_stem and a.day_branch and a.hour_stem and a.hour_branch and a.dun and a.ju:
         ds, db, hs, hb, dun, ju = a.day_stem, a.day_branch, a.hour_stem, a.hour_branch, a.dun, a.ju
+        mb = a.month_branch
         note = "手工指定局数"
     else:
         raise SystemExit("请传 --datetime，或同时传 --day-stem --day-branch --hour-stem --hour-branch --dun --ju")
 
-    data = compute_qimen(ds, db, hs, hb, dun, ju, note)
+    data = compute_qimen(ds, db, hs, hb, dun, ju, note, month_branch=mb)
     if a.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:

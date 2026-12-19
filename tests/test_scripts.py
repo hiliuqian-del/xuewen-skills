@@ -58,6 +58,19 @@ class TestBazi(unittest.TestCase):
         r = bazi_mod.compute_bazi(dt.datetime(2026, 2, 4, 4, 1))
         self.assertIsNotNone(r["boundary_warning"])
 
+    def test_tiaohou_full_120_coverage_and_output(self):
+        tbl = bazi_mod.load_tiaohou_table()
+        self.assertEqual(len(tbl), 120)
+        for st in bazi_mod.STEMS:
+            for br in bazi_mod.BRANCHES:
+                self.assertIn((st, br), tbl)
+        r = bazi_mod.compute_bazi(dt.datetime(1990, 9, 9, 10, 0), gender="男")
+        self.assertIsNotNone(r["tiaohou_ref"])
+        self.assertEqual(r["tiaohou_ref"]["stem"], "丁")
+        rep = bazi_mod.format_report(r)
+        self.assertIn("调候原典直查", rep)
+        self.assertIn("《穷通宝鉴》", rep)
+
 
 class TestZiwei(unittest.TestCase):
     def test_ziwei_pos_against_reference_table(self):
@@ -96,6 +109,21 @@ class TestZhouyi(unittest.TestCase):
         self.assertEqual(r["hu_gua"]["name"], "未济")
         self.assertEqual(r["cuo_gua"]["name"], "未济")
         self.assertEqual(r["zong_gua"]["name"], "未济")
+
+    def test_daxiang_and_yuanzhu_64_coverage(self):
+        dx = zhouyi_mod.load_daxiang_table()
+        yz = zhouyi_mod.load_yuanzhu_table()
+        self.assertEqual(len(dx), 64)
+        self.assertEqual(len(yz), 64)
+        for i in range(1, 65):
+            self.assertIn(i, dx)
+            self.assertIn(i, yz)
+        r = zhouyi_mod.analyze([1, 0, 1, 0, 1, 0], [3, 4], "test")
+        self.assertIn("水在火上", r["ben_gua"]["daxiang"]["text"])
+        self.assertIn("泽中有雷", r["bian_gua"]["daxiang"]["text"])
+        rep = zhouyi_mod.format_report(r)
+        self.assertIn("原典直查", rep)
+        self.assertIn("《大象》", rep)
 
 
 class TestLiuyao(unittest.TestCase):
@@ -147,6 +175,25 @@ class TestQimen(unittest.TestCase):
     def test_wubuyu(self):
         r = qimen_mod.compute_qimen("甲", "子", "庚", "午", "阳", 1)
         self.assertIn("五不遇时", r["global_flags"])
+
+    def test_keying_full_81_coverage_and_star_qi(self):
+        tbl = qimen_mod.load_keying_table()
+        self.assertEqual(len(tbl), 81)
+        stems9 = list("戊己庚辛壬癸乙丙丁")
+        for h in stems9:
+            for e in stems9:
+                self.assertIn((h, e), tbl)
+        self.assertEqual(qimen_mod.star_month_qi("天蓬", "寅"), "旺")
+        self.assertEqual(qimen_mod.star_month_qi("天蓬", "亥"), "相")
+        self.assertEqual(qimen_mod.star_month_qi("天蓬", "午"), "休")
+        self.assertEqual(qimen_mod.star_month_qi("天蓬", "辰"), "囚")
+        self.assertEqual(qimen_mod.star_month_qi("天蓬", "申"), "废")
+        r = qimen_mod.compute_qimen("丙", "寅", "丙", "申", "阴", 4, month_branch="子")
+        rep = qimen_mod.format_report(r)
+        self.assertIn("克应原典直查", rep)
+        for p in qimen_mod.RING:
+            self.assertTrue(len(r["palaces"][p]["keying"]) >= 1)
+            self.assertIn(r["palaces"][p]["star_qi"], ("旺", "相", "休", "囚", "废"))
 
 
 class TestKanyu(unittest.TestCase):

@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import pathlib
+import re
 import sys
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -109,6 +111,69 @@ BY_NAME = {name: (num, name, u, l, desc) for num, name, u, l, desc in HEXAGRAMS_
 WX_GEN = {"木": "火", "火": "土", "土": "金", "金": "水", "水": "木"}
 WX_CTRL = {"木": "土", "土": "水", "水": "火", "火": "金", "金": "木"}
 
+REF_DIR = pathlib.Path(__file__).resolve().parent.parent / "references"
+DAXIANG_MD_PATH = REF_DIR / "shiyi_yuanzhu.md"
+YUANZHU_MD_PATH = REF_DIR / "原著提炼.md"
+_DAXIANG_CACHE: dict[int, dict] | None = None
+_YUANZHU_CACHE: dict[int, dict] | None = None
+
+
+def load_daxiang_table(md_path: pathlib.Path = DAXIANG_MD_PATH) -> dict[int, dict]:
+    """从 references/shiyi_yuanzhu.md 读取 64 卦《大象传》全文（按卦序 1..64）。"""
+    global _DAXIANG_CACHE
+    if md_path == DAXIANG_MD_PATH and _DAXIANG_CACHE is not None:
+        return _DAXIANG_CACHE
+    if not md_path.exists():
+        return {}
+    md = md_path.read_text(encoding="utf-8")
+    table: dict[int, dict] = {}
+    for idx_s, name, orig, cue in re.findall(r"^\| (\d+) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|$", md, re.M):
+        table[int(idx_s)] = {
+            "source": "《周易·大象传》·references/shiyi_yuanzhu.md",
+            "name": name.strip(),
+            "text": orig.strip(),
+            "anchor": cue.strip(),
+        }
+    if md_path == DAXIANG_MD_PATH:
+        _DAXIANG_CACHE = table
+    return table
+
+
+def load_yuanzhu_table(md_path: pathlib.Path = YUANZHU_MD_PATH) -> dict[int, dict]:
+    """从 references/原著提炼.md 读取 64 卦经文进程与关键爻短引（按卦序 1..64）。"""
+    global _YUANZHU_CACHE
+    if md_path == YUANZHU_MD_PATH and _YUANZHU_CACHE is not None:
+        return _YUANZHU_CACHE
+    if not md_path.exists():
+        return {}
+    md = md_path.read_text(encoding="utf-8")
+    table: dict[int, dict] = {}
+    pattern = re.compile(
+        r"^### (\d+)\.\s*([^\n]+)\n- 进程：([^\n]+)\n- 关键爻：([^\n]+)\n- 应用：([^\n]+)",
+        re.M,
+    )
+    for idx_s, name, progress, key_yao, app in pattern.findall(md):
+        table[int(idx_s)] = {
+            "source": "《周易正义》经文·references/原著提炼.md",
+            "name": name.strip(),
+            "progress": progress.strip(),
+            "key_yao": key_yao.strip(),
+            "application": app.strip(),
+        }
+    if md_path == YUANZHU_MD_PATH:
+        _YUANZHU_CACHE = table
+    return table
+
+
+def _attach_classics(hex_info: dict, daxiang_tbl: dict[int, dict], yuanzhu_tbl: dict[int, dict]) -> dict:
+    idx = hex_info["index"]
+    out = dict(hex_info)
+    if idx in daxiang_tbl:
+        out["daxiang"] = daxiang_tbl[idx]
+    if idx in yuanzhu_tbl:
+        out["yuanzhu"] = yuanzhu_tbl[idx]
+    return out
+
 
 def hex_from_bits(bits: list[int]) -> dict:
     """bits 为初爻到上爻的 6 个 0/1。"""
@@ -158,9 +223,11 @@ def bian_zhan_rule(moving: list[int], hex_name: str) -> str:
 
 
 def analyze(bits: list[int], moving: list[int], source_desc: str) -> dict:
-    ben = hex_from_bits(bits)
+    daxiang_tbl = load_daxiang_table()
+    yuanzhu_tbl = load_yuanzhu_table()
+    ben = _attach_classics(hex_from_bits(bits), daxiang_tbl, yuanzhu_tbl)
     changed_bits = [1 - b if (i + 1) in moving else b for i, b in enumerate(bits)]
-    bian = hex_from_bits(changed_bits) if moving else None
+    bian = _attach_classics(hex_from_bits(changed_bits), daxiang_tbl, yuanzhu_tbl) if moving else None
     hu_bits = [bits[1], bits[2], bits[3], bits[2], bits[3], bits[4]]
     hu = hex_from_bits(hu_bits)
     cuo = hex_from_bits([1 - b for b in bits])
@@ -219,6 +286,18 @@ def format_report(data: dict) -> str:
     if data["tiyong"]:
         ty = data["tiyong"]
         lines.append(f"体用速判：体={ty['ti']}，用={ty['yong']} → {ty['relation']}")
+    lines.extend(["", "原典直查（本卦/变卦唯一允许引用的库内原文）："])
+    items = [("本卦", b)] + ([("变卦", data["bian_gua"])] if data["bian_gua"] else [])
+    for label, g in items:
+        dx = g.get("daxiang")
+        yz = g.get("yuanzhu")
+        if dx:
+            lines.append(f"- {label}【{g['name']}】《大象》：{dx['text']}（行动锚点：{dx['anchor']}）")
+        if yz:
+            lines.append(f"  六爻进程：{yz['progress']}")
+            lines.append(f"  关键爻：{yz['key_yao']}")
+        if not dx and not yz:
+            lines.append(f"- {label}【{g['name']}】：未找到库内原典条目，严禁凭记忆默写原文。")
     return "\n".join(lines)
 
 
